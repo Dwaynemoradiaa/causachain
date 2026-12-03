@@ -1,0 +1,212 @@
+x-otel: &otel-env
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+  OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+  OTEL_PYTHON_LOG_CORRELATION: "true"
+
+x-service-defaults: &service-defaults
+  restart: unless-stopped
+  networks:
+    - causachain
+
+services:
+
+  # ── Infrastructure ──────────────────────────
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.54
+    ports:
+      - "127.0.0.1:16686:16686"   # Jaeger UI
+      - "127.0.0.1:4318:4318"     # OTLP HTTP receiver
+      - "127.0.0.1:14268:14268"   # Jaeger HTTP collector
+    environment:
+      - COLLECTOR_OTLP_ENABLED=true
+    <<: *service-defaults
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "127.0.0.1:6379:6379"
+    command: redis-server --maxmemory 128mb --maxmemory-policy allkeys-lru
+    <<: *service-defaults
+
+  # ── Microservices ───────────────────────────
+
+  api-gateway:
+    build: ./services/api_gateway
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: api-gateway
+      ORDER_SERVICE_URL: http://order-service:8000
+      AUTH_SERVICE_URL: http://auth-service:8000
+      RESTAURANT_SERVICE_URL: http://restaurant-service:8000
+    depends_on: [jaeger, order-service, auth-service]
+    <<: *service-defaults
+
+  order-service:
+    build: ./services/order_service
+    ports:
+      - "127.0.0.1:8001:8000"
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: order-service
+      PAYMENT_SERVICE_URL: http://payment-service:8000
+      RESTAURANT_SERVICE_URL: http://restaurant-service:8000
+      NOTIFICATION_SERVICE_URL: http://notification-service:8000
+      DELIVERY_SERVICE_URL: http://delivery-service:8000
+    depends_on: [jaeger, payment-service, notification-service]
+    <<: *service-defaults
+
+  payment-service:
+    build: ./services/payment_service
+    ports:
+      - "127.0.0.1:8002:8000"
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: payment-service
+      BANK_FAIL_RATE: ${BANK_FAIL_RATE:-0.0}
+    depends_on: [jaeger]
+    <<: *service-defaults
+
+  restaurant-service:
+    build: ./services/restaurant_service
+    ports:
+      - "127.0.0.1:8003:8000"
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: restaurant-service
+      REDIS_URL: redis://redis:6379
+      INVENTORY_SERVICE_URL: http://inventory-service:8000
+    depends_on: [jaeger, redis, inventory-service]
+    <<: *service-defaults
+
+  auth-service:
+    build: ./services/auth_service
+    ports:
+      - "127.0.0.1:8004:8000"
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: auth-service
+      REDIS_URL: redis://redis:6379
+      USER_SERVICE_URL: http://user-service:8000
+    depends_on: [jaeger, redis, user-service]
+    <<: *service-defaults
+
+  user-service:
+    build: ./services/user_service
+    ports:
+      - "127.0.0.1:8005:8000"
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: user-service
+    depends_on: [jaeger]
+    <<: *service-defaults
+
+  notification-service:
+    build: ./services/notification_service
+    ports:
+      - "127.0.0.1:8006:8000"
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: notification-service
+      SMS_SERVICE_URL: http://sms-service:8000
+      EMAIL_SERVICE_URL: http://email-mock:8000
+    depends_on: [jaeger, sms-service]
+    <<: *service-defaults
+
+  sms-service:
+    build: ./services/sms_service
+    ports:
+      - "127.0.0.1:8007:8000"
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: sms-service
+      # ── DEMO CONTROLS ────────────────────────
+      # Set FAIL_RATE=1.0 to trigger root cause demo
+      # Set LATENCY_MS=2000 to simulate slowness
+      FAIL_RATE: ${SMS_FAIL_RATE:-0.0}
+      LATENCY_MS: ${SMS_LATENCY_MS:-0}
+    depends_on: [jaeger]
+    <<: *service-defaults
+
+  delivery-service:
+    build: ./services/delivery_service
+    ports:
+      - "127.0.0.1:8008:8000"
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: delivery-service
+      NOTIFICATION_SERVICE_URL: http://notification-service:8000
+      LOCATION_SERVICE_URL: http://location-service:8000
+      REDIS_URL: redis://redis:6379
+    depends_on: [jaeger, redis, location-service]
+    <<: *service-defaults
+
+  inventory-service:
+    build: ./services/inventory_service
+    ports:
+      - "127.0.0.1:8009:8000"
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: inventory-service
+    depends_on: [jaeger]
+    <<: *service-defaults
+
+  location-service:
+    build: ./services/location_service
+    ports:
+      - "127.0.0.1:8010:8000"
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: location-service
+    depends_on: [jaeger]
+    <<: *service-defaults
+
+  # ── Causal Engine ───────────────────────────
+
+  causal-collector:
+    build: ./causal_engine
+    command: ["python", "worker.py"]
+    environment:
+      JAEGER_URL: http://jaeger:16686
+      REDIS_URL: redis://redis:6379
+      POLL_INTERVAL_SECONDS: "15"
+      ANOMALY_THRESHOLD: "2.5"
+      CC_DB_PATH: /var/lib/causachain/incidents.sqlite
+      INFURA_URL: ${INFURA_URL:-}
+      WALLET_PRIVATE_KEY: ${WALLET_PRIVATE_KEY:-}
+      REGISTRY_CONTRACT_ADDR: ${REGISTRY_CONTRACT_ADDR:-}
+    volumes:
+      - incident-data:/var/lib/causachain
+    depends_on: [jaeger, redis]
+    <<: *service-defaults
+
+  causal-engine:
+    build: ./causal_engine
+    command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "9000", "--workers", "${CC_API_WORKERS:-2}"]
+    environment:
+      CC_ROLE: api
+      CC_DB_PATH: /var/lib/causachain/incidents.sqlite
+    volumes:
+      - incident-data:/var/lib/causachain
+    ports:
+      - "127.0.0.1:9000:9000"
+    depends_on: [causal-collector]
+    <<: *service-defaults
+
+  # ── Dashboard ───────────────────────────────
+
+  dashboard:
+    build: ./dashboard
+    ports:
+      - "127.0.0.1:3000:80"
+    depends_on: [causal-engine]
+    <<: *service-defaults
+
+networks:
+  causachain:
+    driver: bridge
+
+volumes:
+  incident-data:

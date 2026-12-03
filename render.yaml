@@ -1,0 +1,6 @@
+services:
+  - type: web
+    name: causachain-incident-studio
+    runtime: static
+    buildCommand: python3 scripts/build_render_static.py
+    staticPublishPath: render-static

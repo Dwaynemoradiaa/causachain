@@ -1,0 +1,27 @@
+import os, uuid
+from fastapi import FastAPI
+from opentelemetry import trace
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+
+provider = TracerProvider()
+provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
+trace.set_tracer_provider(provider)
+tracer = trace.get_tracer("user-service")
+
+app = FastAPI(title="user-service")
+FastAPIInstrumentor.instrument_app(app)
+
+@app.get("/health")
+async def health():
+    return {"status": "ok", "service": "user-service"}
+
+@app.get("/{path:path}")
+async def catch_all(path: str):
+    return {"status": "ok", "service": "user-service", "id": str(uuid.uuid4())[:8]}
+
+@app.post("/{path:path}")
+async def catch_post(path: str):
+    return {"status": "ok", "service": "user-service", "id": str(uuid.uuid4())[:8]}
