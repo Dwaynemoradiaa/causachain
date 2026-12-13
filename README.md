@@ -1,6 +1,6 @@
 # CausaChain Incident Studio
 
-CausaChain follows a food order across eleven services. Start from a checkout symptom, inspect the service that looks responsible, and open the individual request behind that finding. You can use the same dashboard with a simulated incident or with traces from the local food-delivery stack
+CausaChain follows a food order across eleven services. Start from a checkout symptom, inspect the service that looks responsible, and open the individual request behind that finding. You can use the same dashboard with a simulated incident or with traces from the local food-delivery stack.
 
 ## Open the replay on Windows
 
