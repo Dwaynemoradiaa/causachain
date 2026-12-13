@@ -4,7 +4,7 @@ CausaChain follows a food order across eleven services. Start from a checkout sy
 
 ## Open the replay on Windows
 
-1. Right-click the downloaded ZIP, choose **Extract All**, and open the extracted **CausaChain-Incident-Studio** folder
+1. Right-click the downloaded ZIP, choose **Extract All**, and open the extracted **CausaChain-Incident-Studio** folder.
 2. Double-click **Start CausaChain.cmd**. Windows can display this as **Start CausaChain**. The launcher uses an installed Python 3 interpreter and opens your browser. Keep the terminal open while using the local demo.
 3. Click **Open investigation**, then **Open evidence trace**, then the **SMS** row. In the featured trace, checkout succeeds while the SMS span runs for six seconds without an HTTP response.
 
